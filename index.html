@@ -3398,8 +3398,26 @@
                 });
             };
 
+            // A single stalled network request must never hang the whole loading
+            // screen forever — cap each tile's load and fall back to the error
+            // tile pattern if it doesn't resolve in time.
+            function loadTileWithTimeout(file, index, ms) {
+                return new Promise((resolve) => {
+                    let done = false;
+                    const finish = () => { if (!done) { done = true; resolve(); } };
+                    const t = setTimeout(() => {
+                        if (done) return;
+                        const tx = (index % ATLAS_COLS) * S, ty = Math.floor(index / ATLAS_COLS) * S;
+                        ctx.fillStyle = '#FFFFFF'; ctx.fillRect(tx, ty, S, S);
+                        ctx.fillStyle = '#FF00FF'; ctx.fillRect(tx + S/4, ty + S/4, S/2, S/2);
+                        finish();
+                    }, ms);
+                    loadTile(file, index).then(() => { clearTimeout(t); finish(); });
+                });
+            }
+
             for (let i = 0; i < count; i++) {
-                await loadTile(uniqueFiles[i], i);
+                await loadTileWithTimeout(uniqueFiles[i], i, 4000);
                 fileToId[uniqueFiles[i]] = i;
             }
 
@@ -5797,7 +5815,15 @@
                 document.getElementById('start-btn').style.display = 'flex';
             });
         }
-        let last = performance.now(); init();
+        let last = performance.now();
+        init().catch((err) => {
+            console.error('Startup failed:', err);
+            setMenuProgress(100, 'LOAD FAILED — TAP TO RETRY');
+            const bar = document.getElementById('progress-bar');
+            if (bar) bar.style.background = '#e74c3c';
+            const txt = document.getElementById('loading-text');
+            if (txt) { txt.style.cursor = 'pointer'; txt.onclick = () => location.reload(); }
+        });
     </script>
 </body>
 </html>
