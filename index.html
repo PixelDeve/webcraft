@@ -1362,7 +1362,9 @@
                         "WebSocket error — check the proxy URL, that the Worker is deployed, " +
                         "and that this host:port is in the Worker's ALLOWED_TARGETS."
                     ));
-                    ws.onclose = () => finish(reject, new Error("Connection closed before a response arrived"));
+                    ws.onclose = (event) => finish(reject, new Error(
+                        `Connection closed before a response arrived — code ${event.code}${event.reason ? ': ' + event.reason : ''}`
+                    ));
                 });
             }
 
@@ -1722,7 +1724,13 @@
                 };
 
                 ws.onerror = () => onStatus('error', 'WebSocket error — check proxy URL, Worker deployment, and ALLOWED_TARGETS.');
-                ws.onclose = () => { if (!closed) { closed = true; onStatus('closed'); } };
+                ws.onclose = (event) => {
+                    if (closed) return; closed = true;
+                    if (event.code !== 1000 && (event.reason || event.code !== 1005)) {
+                        onLog({ direction: 'recv', state, note: `WebSocket closed — code ${event.code}${event.reason ? ': ' + event.reason : ''}` });
+                    }
+                    onStatus('closed');
+                };
 
                 let digSequence = 0;
                 return {
